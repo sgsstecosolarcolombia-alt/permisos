@@ -6,6 +6,9 @@
 <title>Permisos SST · ECO SOLAR</title>
 <meta name="description" content="Sistema de permisos de trabajo de ECO SOLAR">
 <meta name="theme-color" content="#17253D">
+<link rel="preconnect" href="https://script.google.com">
+<link rel="preconnect" href="https://script.googleusercontent.com">
+<link rel="dns-prefetch" href="https://ssl.gstatic.com">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icono-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -41,12 +44,23 @@
   window.addEventListener('message', function (e) {
     if (!/^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/.test(e.origin) || !e.data) return;
     try {
-      if (e.data.permisosPedir) e.source.postMessage({ permisosTok: localStorage.getItem('tok') || '' }, e.origin);
+      if (e.data.permisosActivarAvisos && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+      else if (e.data.permisosAviso) mostrarAviso(e.data.permisosAviso);
+      else if (e.data.permisosPedir) e.source.postMessage({ permisosTok: localStorage.getItem('tok') || '' }, e.origin);
       else if (typeof e.data.permisosTok === 'string') {
         if (e.data.permisosTok) localStorage.setItem('tok', e.data.permisosTok); else localStorage.removeItem('tok');
       }
     } catch (err) { /* sin almacenamiento: se pedirá el PIN */ }
   });
+  // Notificación del sistema (la app la pide cuando llega un recordatorio urgente)
+  function mostrarAviso(a) {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    var titulo = String(a.titulo || 'Permisos SST').slice(0, 120);
+    var op = { body: String(a.detalle || '').slice(0, 240) + (a.total > 1 ? ' (+' + (a.total - 1) + ' avisos más)' : ''), icon: 'icono-192.png', badge: 'icono-192.png',
+      tag: 'permisos-sst', renotify: true, vibrate: [300, 150, 300] };
+    if (navigator.serviceWorker) navigator.serviceWorker.ready.then(function (r) { r.showNotification(titulo, op); }).catch(function () {});
+    else try { new Notification(titulo, op); } catch (e) {}
+  }
   f.src = URL_APP;
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
 </script>
