@@ -36,6 +36,17 @@
   document.getElementById('directo').href = URL_APP;
   f.addEventListener('load', function () { document.getElementById('espera').style.display = 'none'; });
   setTimeout(function () { document.getElementById('directo').style.display = 'block'; }, 15000);
+  // Guarda la sesión del sistema en este navegador (algunos navegadores no dejan que la aplicación la guarde
+  // por sí misma cuando está dentro de esta página). Solo responde a la aplicación de Google.
+  window.addEventListener('message', function (e) {
+    if (!/^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/.test(e.origin) || !e.data) return;
+    try {
+      if (e.data.permisosPedir) e.source.postMessage({ permisosTok: localStorage.getItem('tok') || '' }, e.origin);
+      else if (typeof e.data.permisosTok === 'string') {
+        if (e.data.permisosTok) localStorage.setItem('tok', e.data.permisosTok); else localStorage.removeItem('tok');
+      }
+    } catch (err) { /* sin almacenamiento: se pedirá el PIN */ }
+  });
   f.src = URL_APP;
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
 </script>
