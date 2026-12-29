@@ -1,0 +1,6 @@
+{
+  "name": "permisos-pagina-entrada",
+  "private": true,
+  "scripts": { "armar": "esbuild push.js --bundle --minify --format=iife --target=es2020 --legal-comments=none --outfile=../push.js" },
+  "devDependencies": { "esbuild": "^0.25.0", "firebase": "13.5.1" }
+}

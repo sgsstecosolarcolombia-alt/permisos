@@ -22,6 +22,13 @@
   #espera { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; font: 15px Arial, sans-serif; gap: 14px; }
   #espera img { width: 150px; }
   #espera a { color: #C7E36B; }
+  #activar { position: fixed; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(10, 18, 30, .6); font: 15px/1.45 Arial, sans-serif; }
+  #activar[hidden] { display: none; }
+  #activar > div { background: #fff; color: #1c2530; border-radius: 14px; padding: 20px; max-width: 360px; }
+  #activar h2 { margin: 0 0 8px; font-size: 18px; color: #17253D; }
+  #activar p { margin: 0 0 16px; }
+  #activar button { font: inherit; font-weight: 700; border-radius: 10px; padding: 12px 16px; border: 1px solid #17253D; width: 100%; margin-top: 8px; cursor: pointer; }
+  #activar-si { background: #17253D; color: #fff; } #activar-no { background: #fff; color: #17253D; }
 </style>
 </head>
 <body>
@@ -33,6 +40,15 @@
   <a id="directo" href="#" style="display:none">¿No carga? Ábrelo directamente</a>
 </div>
 <iframe id="app" title="Sistema de permisos de trabajo ECO SOLAR" allow="camera; geolocation; clipboard-write; fullscreen"></iframe>
+<div id="activar" role="dialog" aria-modal="true" aria-labelledby="activar-t" hidden>
+  <div>
+    <h2 id="activar-t">Recibir avisos</h2>
+    <p>Te avisaremos cuando debas diligenciar, revisar o cerrar un permiso, aunque la app esté cerrada. Toca el botón y luego <b>Permitir</b>.</p>
+    <button id="activar-si" type="button">Activar avisos</button>
+    <button id="activar-no" type="button">Ahora no</button>
+  </div>
+</div>
+<script src="config.js"></script>
 <script>
   var URL_APP = 'https://script.google.com/macros/s/AKfycbysiKuzQr9FmO6nf_493g0jPY4oHN4KA6CQ6Jr6l67SiGLkP7ug0ug5XWoBEaB2OIUnRA/exec';
   var f = document.getElementById('app');
@@ -44,7 +60,8 @@
   window.addEventListener('message', function (e) {
     if (!/^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/.test(e.origin) || !e.data) return;
     try {
-      if (e.data.permisosActivarAvisos && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+      if (e.data.permisosActivarAvisos) pedirActivar(e);
+      else if (e.data.permisosPushEstado) estadoPush(e, false);
       else if (e.data.permisosAviso) mostrarAviso(e.data.permisosAviso);
       else if (e.data.permisosPedir) e.source.postMessage({ permisosTok: localStorage.getItem('tok') || '' }, e.origin);
       else if (typeof e.data.permisosTok === 'string') {
@@ -52,9 +69,62 @@
       }
     } catch (err) { /* sin almacenamiento: se pedirá el PIN */ }
   });
+  // ---- Avisos con la app cerrada ----
+  var pushActivo = false;
+  function esIphone() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  function instalada() { return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches; }
+  function plataforma() { return esIphone() ? 'IPHONE' : /Android/.test(navigator.userAgent) ? 'ANDROID' : 'COMPUTADOR'; }
+  function responder(e, estado, fid, nuevo) {
+    pushActivo = estado === 'ok';
+    e.source.postMessage({ permisosPush: { estado: estado, fid: fid || '', nuevo: !!nuevo, plataforma: plataforma() } }, e.origin);
+  }
+  /** Lo que ya se puede saber sin pedir nada: null si se puede seguir con el registro. */
+  function impedimento() {
+    if (!window.PERMISOS_FIREBASE) return 'sinconfig';
+    if (esIphone() && !instalada()) return 'instalar';
+    if (!('Notification' in window) || !('PushManager' in window) || !('serviceWorker' in navigator)) return 'nosoporta';
+    if (Notification.permission === 'denied') return 'negado';
+    return null;
+  }
+  var libreria = null;
+  function cargarLibreria() {
+    if (!libreria) libreria = new Promise(function (bien, mal) {
+      var s = document.createElement('script'); s.src = 'push.js';
+      s.onload = function () { bien(window.PermisosPush); };
+      s.onerror = function () { libreria = null; s.remove(); mal(new Error('sin señal')); };
+      document.head.appendChild(s);
+    });
+    return libreria;
+  }
+  function estadoPush(e, nuevo) {
+    var i = impedimento();
+    if (i || Notification.permission !== 'granted') return responder(e, i || 'inactivo');
+    cargarLibreria().then(function (P) {
+      return P.soportado().then(function (si) {
+        if (!si) return responder(e, 'nosoporta');
+        return navigator.serviceWorker.ready.then(function (sw) {
+          return P.registrar(window.PERMISOS_FIREBASE.config, window.PERMISOS_FIREBASE.llavePublica, sw, nuevo);
+        }).then(function (fid) { responder(e, 'ok', fid, nuevo); });
+      });
+    }).catch(function (err) { console.error('Avisos: ' + err); responder(e, 'error'); });
+  }
+  // El permiso se pide con un toque en ESTA página: iPhone no lo acepta si el toque fue dentro de la aplicación.
+  function pedirActivar(e) {
+    var i = impedimento();
+    if (i === 'sinconfig') { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); return responder(e, i); }
+    if (i) return responder(e, i);
+    if (Notification.permission === 'granted') return estadoPush(e, true);
+    var caja = document.getElementById('activar');
+    caja.hidden = false;
+    document.getElementById('activar-si').onclick = function () {
+      Notification.requestPermission().then(function () { caja.hidden = true; estadoPush(e, true); });
+    };
+    document.getElementById('activar-no').onclick = function () { caja.hidden = true; responder(e, 'inactivo'); };
+    document.getElementById('activar-si').focus();
+  }
   // Notificación del sistema (la app la pide cuando llega un recordatorio urgente)
   function mostrarAviso(a) {
-    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    if (pushActivo || !('Notification' in window) || Notification.permission !== 'granted') return; // con avisos activos ya llega por ese medio
     var titulo = String(a.titulo || 'Permisos SST').slice(0, 120);
     var op = { body: String(a.detalle || '').slice(0, 240) + (a.total > 1 ? ' (+' + (a.total - 1) + ' avisos más)' : ''), icon: 'icono-192.png', badge: 'icono-192.png',
       tag: 'permisos-sst', renotify: true, vibrate: [300, 150, 300] };
