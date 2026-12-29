@@ -61,15 +61,30 @@
     if (!/^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/.test(e.origin) || !e.data) return;
     try {
       if (e.data.permisosActivarAvisos) pedirActivar(e);
-      else if (e.data.permisosPushEstado) estadoPush(e, false);
+      else if (e.data.permisosPushEstado) { app = { source: e.source, origin: e.origin }; entregarClic(); estadoPush(e, false); }
       else if (e.data.permisosAviso) mostrarAviso(e.data.permisosAviso);
       else if (e.data.permisosPedir) e.source.postMessage({ permisosTok: localStorage.getItem('tok') || '' }, e.origin);
       else if (typeof e.data.permisosTok === 'string') {
-        if (e.data.permisosTok) localStorage.setItem('tok', e.data.permisosTok); else localStorage.removeItem('tok');
+        if (e.data.permisosTok) localStorage.setItem('tok', e.data.permisosTok); else { localStorage.removeItem('tok'); app = null; }
       }
     } catch (err) { /* sin almacenamiento: se pedirá el PIN */ }
   });
   // ---- Avisos con la app cerrada ----
+  // Si la persona tocó una notificación, se le entrega a la aplicación apenas haya entrado (aunque deba escribir el PIN).
+  var clic = null, app = null;
+  (function () {
+    var m = /^#aviso=([^&]*)&accion=([a-z]*)$/.exec(location.hash);
+    if (!m) return;
+    clic = { ids: decodeURIComponent(m[1]), accion: m[2] };
+    history.replaceState(null, '', location.pathname);
+  })();
+  function entregarClic() {
+    if (!clic || !app) return;
+    app.source.postMessage({ permisosClic: clic }, app.origin); clic = null;
+  }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function (e) {
+    if (e.data && e.data.permisosClic) { clic = e.data.permisosClic; entregarClic(); }
+  });
   var pushActivo = false;
   function esIphone() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
   function instalada() { return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches; }
